@@ -1,44 +1,28 @@
-import { NextResponse } from "next/server";
+import { createHmac } from "node:crypto";
 import nodemailer from "nodemailer";
+import { NextResponse } from "next/server";
 import { CAREER_JOBS } from "@/data/careers";
+import { BROCHURE_FILES, PRODUCT_NAMES } from "@/data/brochures";
 
 export const runtime = "nodejs";
 
-const PRODUCT_MAP: Record<string, string> = {
-  maestro: "Maestro™",
-  twinlnk: "TwinLnk™",
-  samchat: "SamChat",
-  "automate-ai": "AutoMATE.ai",
-  "sam-sanvaad": "Sam-Sanvaad",
-  "driver-health": "Driver Health & Wellness Monitoring",
-  sdv: "Software Defined Vehicle (SDV)",
-  "stafd-in": "STAFD.IN",
-  vemeego: "Vemeego",
-  pikniknow: "PiknikNow",
-  refacto: "RefactoFlow",
-  "digital-cockpit-solution": "Digital Cockpit Solution",
-  "dms-edge": "DMS Edge",
-  cabiniq: "CabinIQ™",
-  vseva: "vSeva",
-};
+// Only PDFs with an existing, product-specific source are eligible for secure access.
 
 const requestWindows = new Map<string, { count: number; resetAt: number }>();
 const RATE_WINDOW_MS = 10 * 60 * 1000;
 const RATE_LIMIT = 5;
 const MAX_RESUME_BYTES = 4 * 1024 * 1024;
+const MAX_REQUEST_BYTES = 5 * 1024 * 1024;
+const ALLOWED_INTERESTS = new Set(["Cockpit", "SDV", "Telematics", "AI Engineering", "Staffing", "Investor Discussion", "Partnership", "Careers"]);
 
-function jsonError(error: string, status: number) {
-  return NextResponse.json({ ok: false, error }, { status });
+type FieldErrors = Record<string, string>;
+
+function jsonError(error: string, status: number, errors?: FieldErrors) {
+  return NextResponse.json({ ok: false, error, ...(errors ? { errors } : {}) }, { status });
 }
 
 function escapeHtml(value: string) {
-  return value.replace(/[&<>"']/g, char => ({
-    "&": "&amp;",
-    "<": "&lt;",
-    ">": "&gt;",
-    '"': "&quot;",
-    "'": "&#39;",
-  })[char] ?? char);
+  return value.replace(/[&<>"']/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char] ?? char);
 }
 
 function field(form: FormData, name: string) {
@@ -47,11 +31,18 @@ function field(form: FormData, name: string) {
 }
 
 function validEmail(value: string) {
-  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value) && value.length <= 254;
+  return value.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
+}
+
+function phoneDigits(value: string) {
+  return value.replace(/[\s()+-]/g, "");
 }
 
 function isRateLimited(request: Request) {
   const now = Date.now();
+  for (const [ip, window] of requestWindows) {
+    if (window.resetAt <= now) requestWindows.delete(ip);
+  }
   const forwarded = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
   const ip = forwarded || request.headers.get("x-real-ip") || "unknown";
   const entry = requestWindows.get(ip);
@@ -72,29 +63,34 @@ function istTimestamp() {
   }).format(new Date());
 }
 
+function brochureToken(slug: string) {
+  const secret = process.env.BROCHURE_TOKEN_SECRET;
+  if (!secret || secret.length < 32) return null;
+  const serialized = JSON.stringify({ slug, expiry: Math.floor(Date.now() / 1000) + 30 * 60 });
+  const payload = Buffer.from(serialized).toString("base64url");
+  const signature = createHmac("sha256", secret).update(serialized).digest("base64url");
+  return `${payload}.${signature}`;
+}
+
+function fileSignatureIsValid(extension: string, bytes: Buffer) {
+  if (extension === "pdf") return bytes.subarray(0, 5).toString() === "%PDF-";
+  if (extension === "doc") return bytes.subarray(0, 8).equals(Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]));
+  if (extension === "docx") return bytes.subarray(0, 2).toString() === "PK";
+  return false;
+}
+
 export async function POST(request: Request) {
   const contentLength = Number(request.headers.get("content-length") || 0);
-  if (contentLength > 5 * 1024 * 1024) return jsonError("Submission is too large.", 413);
+  if (contentLength > MAX_REQUEST_BYTES) return jsonError("Submission is too large.", 413);
 
   let form: FormData;
   try {
-    if (request.headers.get("content-type")?.includes("application/json")) {
-      const json = await request.json() as Record<string, unknown>;
-      if (json.type !== "brochure_request") return jsonError("Unsupported submission format.", 400);
-      form = new FormData();
-      for (const key of ["name", "email", "company", "phone", "message", "product", "productDisplayName", "type"]) {
-        if (typeof json[key] === "string") form.set(key, json[key] as string);
-      }
-      form.set("interest", "Product brochure");
-      form.set("website", typeof json.website === "string" ? json.website : "");
-    } else {
-      form = await request.formData();
-    }
+    form = await request.formData();
   } catch {
     return jsonError("Invalid form submission.", 400);
   }
 
-  // Honeypot submissions are intentionally acknowledged without sending mail.
+  // Honeypot posts are deliberately accepted without email or brochure access.
   if (field(form, "website")) return NextResponse.json({ ok: true });
   if (isRateLimited(request)) return jsonError("Too many requests. Please try again later.", 429);
 
@@ -104,65 +100,86 @@ export async function POST(request: Request) {
   const phone = field(form, "phone");
   const interest = field(form, "interest");
   const message = field(form, "message");
-  const type = field(form, "type").toLowerCase();
+  const rawType = field(form, "type").toLowerCase();
   const productSlug = field(form, "product").toLowerCase();
-  const requestedRoleSlug = field(form, "roleSlug").toLowerCase();
+  const requestedRoleSlug = (field(form, "roleSlug") || field(form, "role")).toLowerCase();
   const experience = field(form, "experience");
   const linkedin = field(form, "linkedin");
   const coverNote = field(form, "coverNote");
-  const submittedProductName = field(form, "productDisplayName");
-  const submittedRoleTitle = field(form, "roleTitle");
-  const applicationMode = type === "careers" || productSlug === "careers";
+  const action = field(form, "action").toLowerCase();
+  const applicationMode = rawType === "careers" || productSlug === "careers";
+  const brochureMode = !applicationMode && rawType === "brochure" && Boolean(PRODUCT_NAMES[productSlug] && BROCHURE_FILES[productSlug]);
+  const errors: FieldErrors = {};
 
-  if (name.length < 2 || name.length > 120) return jsonError("Please enter your full name.", 400);
-  if (company.length > 160 || phone.length > 30 || interest.length > 120 || message.length > 5000 || type.length > 30 || productSlug.length > 100 || requestedRoleSlug.length > 100 || experience.length > 40 || linkedin.length > 500 || coverNote.length > 1000 || submittedProductName.length > 150 || submittedRoleTitle.length > 120) return jsonError("One or more fields exceed the allowed length.", 400);
-  if (!validEmail(email)) return jsonError("Please enter a valid email address.", 400);
-  const allowedInterests = new Set(["Cockpit", "SDV", "Telematics", "AI Engineering", "Staffing", "Investor Discussion", "Partnership", "Careers", "Product brochure"]);
-  if (!allowedInterests.has(interest)) return jsonError("Please select a valid interest area.", 400);
-  if (message.length > 5000) return jsonError("Message is too long.", 400);
+  if (name.length < 2 || name.length > 120) errors.name = "Enter a name between 2 and 120 characters.";
+  if (!validEmail(email)) errors.email = "Enter a valid email address.";
+  if (company.length > 160) errors.company = "Company name must be 160 characters or fewer.";
+  if (phone.length > 30) errors.phone = "Phone number must be 30 characters or fewer.";
+  if (message.length > 5000) errors.message = "Message must be 5,000 characters or fewer.";
+  if (experience.length > 40) errors.experience = "Enter experience in years.";
+  if (linkedin.length > 500) errors.linkedin = "LinkedIn URL must be 500 characters or fewer.";
+  if (coverNote.length > 1000) errors.coverNote = "Cover note must be 1,000 characters or fewer.";
+  if (rawType && !["careers", "brochure", "enquiry", "contact"].includes(rawType)) errors.type = "Choose a valid submission type.";
 
-  let roleTitle = "";
-  let roleSlug = "";
   if (applicationMode) {
-    if (!/^\d{7,15}$/.test(phone.replace(/[\s()+-]/g, ""))) return jsonError("Please enter a phone number with 7 to 15 digits.", 400);
-    if (interest !== "Careers") return jsonError("Invalid application interest.", 400);
-    if (!/^(?:\d{1,2})(?:\.\d{1,2})?$/.test(experience) || Number(experience) > 70) return jsonError("Please enter valid total experience in years.", 400);
+    if (!/^\d{7,15}$/.test(phoneDigits(phone))) errors.phone = "Enter a phone number with 7 to 15 digits.";
+    if (!/^(?:\d{1,2})(?:\.\d{1,2})?$/.test(experience) || Number(experience) > 70) errors.experience = "Enter valid total experience in years (0 to 70).";
     if (linkedin) {
       try {
         const url = new URL(linkedin);
-        if (!/^https?:$/.test(url.protocol)) return jsonError("Please enter a valid LinkedIn URL.", 400);
+        if (!/^https?:$/.test(url.protocol) || !url.hostname.includes(".")) errors.linkedin = "Enter a valid LinkedIn URL.";
       } catch {
-        return jsonError("Please enter a valid LinkedIn URL.", 400);
+        errors.linkedin = "Enter a valid LinkedIn URL.";
       }
     }
-    const matchingRole = CAREER_JOBS.find(job => job.slug === requestedRoleSlug);
-    if (matchingRole) {
-      roleTitle = matchingRole.title;
-      roleSlug = matchingRole.slug;
-    }
+  } else if (brochureMode) {
+    if (!company) errors.company = "Company name is required for brochure access.";
+    if (!/^\d{7,15}$/.test(phoneDigits(phone))) errors.phone = "Enter a phone number with 7 to 15 digits.";
+    if (action !== "view" && action !== "download") errors.action = "Choose whether you want to view or download the brochure.";
   } else {
-    if (!company) return jsonError("Please enter your company name.", 400);
-    if (phone && !/^\d{7,15}$/.test(phone.replace(/[\s()+-]/g, ""))) return jsonError("Please enter a valid phone number.", 400);
-    if (message.length < 10) return jsonError("Please add a message of at least 10 characters.", 400);
+    if (!company) errors.company = "Company name is required.";
+    if (phone && !/^\d{7,15}$/.test(phoneDigits(phone))) errors.phone = "Enter a phone number with 7 to 15 digits, or leave it blank.";
+    if (!ALLOWED_INTERESTS.has(interest)) errors.interest = "Select a valid interest area.";
+    if (message.length < 10) errors.message = "Message must contain at least 10 characters.";
   }
 
+  if (Object.keys(errors).length) return jsonError("Please correct the highlighted fields.", 400, errors);
+
+  // The workflow itself establishes the Careers interest; it is not a required client field.
+  const matchingRole = applicationMode ? CAREER_JOBS.find(job => job.slug === requestedRoleSlug) : undefined;
+  const roleTitle = matchingRole?.title || "General Application";
+  const roleSlug = matchingRole?.slug || "";
+  const productName = brochureMode ? PRODUCT_NAMES[productSlug] : (PRODUCT_NAMES[productSlug] || "");
+  const date = istTimestamp();
+  const pageUrl = request.headers.get("referer") || `${new URL(request.url).origin}/contact`;
+  const rows: Array<[string, string]> = [
+    ["Name", name], ["Email", email], ["Phone", phone || "—"], ["Company", company || "—"],
+    ["Interest", applicationMode ? "Careers" : (brochureMode ? "Product brochure" : interest)],
+  ];
+  if (applicationMode) {
+    rows.push(["Role", roleTitle], ["Role slug", roleSlug || "General application"], ["Total experience (years)", experience], ["Current company", company || "—"], ["LinkedIn URL", linkedin || "—"], ["Cover note", coverNote || "—"]);
+    const resumeValue = form.get("resume");
+    if (resumeValue instanceof File && resumeValue.size > 0) rows.push(["Resume", resumeValue.name]);
+  } else if (brochureMode) {
+    rows.push(["Product", productName], ["Message", message || "—"], ["Requested action", action]);
+  } else {
+    rows.push(["Product / topic", PRODUCT_NAMES[productSlug] || interest], ["Message", message]);
+  }
+  rows.push(["Submitted (IST)", date], ["Page URL", pageUrl]);
+
+  let attachments: { filename: string; content: Buffer; contentType: string }[] | undefined;
   const resumeValue = form.get("resume");
-  let attachment: { filename: string; content: Buffer; contentType: string }[] | undefined;
   if (applicationMode && resumeValue instanceof File && resumeValue.size > 0) {
+    if (resumeValue.size > MAX_RESUME_BYTES) return jsonError("Resume must be 4 MB or smaller.", 400, { resume: "Resume must be 4 MB or smaller." });
     const filename = resumeValue.name.replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 150);
-    const extension = filename.toLowerCase().split(".").pop();
-    const allowed: Record<string, string[]> = {
-      pdf: ["application/pdf"],
-      doc: ["application/msword", "application/octet-stream"],
-      docx: ["application/vnd.openxmlformats-officedocument.wordprocessingml.document", "application/octet-stream"],
-    };
-    if (resumeValue.size > MAX_RESUME_BYTES) return jsonError("Resume must be 4 MB or smaller.", 400);
-    if (!extension || !allowed[extension] || (resumeValue.type && !allowed[extension].includes(resumeValue.type))) {
-      return jsonError("Resume must be a PDF, DOC, or DOCX file.", 400);
-    }
-    attachment = [{ filename, content: Buffer.from(await resumeValue.arrayBuffer()), contentType: resumeValue.type || "application/octet-stream" }];
+    const extension = filename.toLowerCase().split(".").pop() || "";
+    const resumeBytes = Buffer.from(await resumeValue.arrayBuffer());
+    if (!fileSignatureIsValid(extension, resumeBytes)) return jsonError("Resume must be a valid PDF, DOC, or DOCX file.", 400, { resume: "Upload a valid PDF, DOC, or DOCX file." });
+    attachments = [{ filename, content: resumeBytes, contentType: resumeValue.type || "application/octet-stream" }];
   } else if (applicationMode && resumeValue && typeof resumeValue !== "string") {
-    return jsonError("Invalid resume file.", 400);
+    return jsonError("Invalid resume file.", 400, { resume: "Choose a valid PDF, DOC, or DOCX file." });
+  } else if (applicationMode && typeof resumeValue === "string" && resumeValue.trim()) {
+    return jsonError("Invalid resume file.", 400, { resume: "Choose a valid PDF, DOC, or DOCX file." });
   }
 
   const host = process.env.SMTP_HOST;
@@ -170,53 +187,40 @@ export async function POST(request: Request) {
   const user = process.env.SMTP_USER;
   const pass = process.env.SMTP_PASS;
   const from = process.env.MAIL_FROM;
-  const recipients = (applicationMode ? process.env.MAIL_TO_CAREERS : process.env.MAIL_TO_ENQUIRIES)
-    ?.split(",").map(value => value.trim()).filter(Boolean);
+  const to = applicationMode ? process.env.MAIL_TO_CAREERS : process.env.MAIL_TO_ENQUIRIES;
   const secureSetting = process.env.SMTP_SECURE;
-  if (!host || !Number.isInteger(port) || port < 1 || port > 65535 || !user || !pass || !from || !recipients?.length || !["true", "false"].includes(secureSetting || "")) {
-    console.error("CONTACT_MAIL_CONFIG_MISSING");
+  const tokenSecret = brochureMode ? process.env.BROCHURE_TOKEN_SECRET : undefined;
+  if (!host || !Number.isInteger(port) || port < 1 || port > 65535 || !user || !pass || !from || !to || to.includes(",") || !validEmail(to) || !["true", "false"].includes(secureSetting || "") || (brochureMode && (!tokenSecret || tokenSecret.length < 32))) {
+    console.error(brochureMode && (!tokenSecret || tokenSecret.length < 32) ? "BROCHURE_TOKEN_CONFIG_MISSING" : "CONTACT_MAIL_CONFIG_MISSING");
     return jsonError("Email delivery is not configured.", 503);
   }
 
-  const productName = PRODUCT_MAP[productSlug] || submittedProductName;
-  const topic = applicationMode ? "Careers Application" : (productName || interest || "General enquiry");
-  const date = istTimestamp();
-  const pageUrl = request.headers.get("referer") || `${new URL(request.url).origin}/contact`;
-  const data: Array<[string, string]> = [
-    ["Name", name], ["Email", email], ["Phone", phone || "—"],
-    ["Company", company || "—"], ["Interest", interest], ["Message", message || "—"],
-  ];
-  if (!applicationMode && productName) data.push(["Product", productName]);
-  if (applicationMode) {
-    data.push(["Role", roleTitle || "General Application"], ["Role slug", roleSlug || "—"], ["Total experience", experience], ["Current company", company || "—"], ["LinkedIn", linkedin || "—"], ["Cover note", coverNote || "—"], ["Resume", attachment?.length ? attachment[0].filename || "Attached" : "Not provided"]);
-  }
-  data.push(["Submitted (IST)", date], ["Page URL", pageUrl]);
-
-  const safeRows = data.map(([label, value]) => `<tr><th style="text-align:left;padding:8px;border:1px solid #dbe3ec">${escapeHtml(label)}</th><td style="padding:8px;border:1px solid #dbe3ec;white-space:pre-wrap">${escapeHtml(value)}</td></tr>`).join("");
-  const textBody = data.map(([label, value]) => `${label}: ${value}`).join("\n");
-  const safeSubjectName = name.replace(/[\r\n]+/g, " ");
-  const safeTopic = topic.replace(/[\r\n]+/g, " ");
+  const safeHeader = (value: string) => value.replace(/[\r\n]+/g, " ").trim();
   const subject = applicationMode
-    ? `[Careers] Application: ${roleTitle || "General Application"} - ${safeSubjectName}`
-    : `[Enquiry] ${safeTopic} - ${safeSubjectName}`;
+    ? `[Careers] Application: ${safeHeader(roleTitle)} - ${safeHeader(name)}`
+    : brochureMode
+      ? `[Brochure] ${safeHeader(productName)} - ${safeHeader(name)} (${safeHeader(company)})`
+      : `[Contact] ${safeHeader(interest)} - ${safeHeader(name)}`;
+  const textBody = rows.map(([label, value]) => `${escapeHtml(label)}: ${escapeHtml(value)}`).join("\n");
+  const htmlRows = rows.map(([label, value]) => `<tr><th style="text-align:left;padding:8px;border:1px solid #dbe3ec">${escapeHtml(label)}</th><td style="padding:8px;border:1px solid #dbe3ec;white-space:pre-wrap">${escapeHtml(value)}</td></tr>`).join("");
 
   try {
-    const transporter = nodemailer.createTransport({
-      host,
-      port,
-      secure: secureSetting === "true",
-      auth: { user, pass },
-    });
+    const transporter = nodemailer.createTransport({ host, port, secure: secureSetting === "true", auth: { user, pass } });
     await transporter.sendMail({
       from,
-      to: recipients,
+      to,
       replyTo: email,
       subject,
       text: textBody,
-      html: `<table style="border-collapse:collapse;width:100%;font-family:Arial,sans-serif">${safeRows}</table>`,
-      attachments: attachment,
+      html: `<table style="border-collapse:collapse;width:100%;font-family:Arial,sans-serif">${htmlRows}</table>`,
+      attachments,
     });
-    return NextResponse.json({ ok: true, success: true, message: "Your message has been sent." });
+    const token = brochureMode ? brochureToken(productSlug) : null;
+    if (brochureMode && !token) {
+      console.error("BROCHURE_TOKEN_CONFIG_MISSING");
+      return jsonError("Brochure access could not be prepared. Please contact us.", 503);
+    }
+    return NextResponse.json({ ok: true, ...(token ? { token } : {}) });
   } catch {
     console.error("CONTACT_MAIL_SEND_FAILED");
     return jsonError("Unable to send the message right now.", 502);

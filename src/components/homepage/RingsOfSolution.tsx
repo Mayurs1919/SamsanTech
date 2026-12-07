@@ -468,6 +468,8 @@ export default function RingsOfSolution() {
                         <img
                             src="/images/samsan-vehicle-schematic-custom.png"
                             alt="SAMSAN Software Defined Vehicle Engineering Architecture"
+                            loading="lazy"
+                            decoding="async"
                             draggable={false}
                             style={{
                                 display: "block",

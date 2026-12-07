@@ -1,7 +1,6 @@
 "use client";
 
 import { useState, Suspense } from "react";
-import { motion } from "framer-motion";
 import { useSearchParams } from "next/navigation";
 import { inter, manrope } from "@/app/solutions/fonts";
 import { Hero } from "@/components/theme-light/Hero";
@@ -10,24 +9,7 @@ import { Card } from "@/components/theme-light/Card";
 import { Chip } from "@/components/theme-light/Chip";
 import { Button } from "@/components/theme-light/Button";
 import { CAREER_JOBS } from "@/data/careers";
-
-const PRODUCT_MAP: Record<string, string> = {
-    maestro: "Maestro™",
-    twinlnk: "TwinLnk™",
-    samchat: "SamChat",
-    "automate-ai": "AutoMATE.ai",
-    "sam-sanvaad": "Sam-Sanvaad",
-    "driver-health": "Driver Health & Wellness Monitoring",
-    sdv: "Software Defined Vehicle (SDV)",
-    "stafd-in": "STAFD.IN",
-    vemeego: "Vemeego",
-    pikniknow: "PiknikNow",
-    refacto: "RefactoFlow",
-    "digital-cockpit-solution": "Digital Cockpit Solution",
-    "dms-edge": "DMS Edge",
-    cabiniq: "CabinIQ™",
-    vseva: "vSeva"
-};
+import { BROCHURE_FILES, PRODUCT_NAMES } from "@/data/brochures";
 
 interface HubInfo {
     id: string;
@@ -122,17 +104,23 @@ function ContactPageContent() {
     const searchParams = useSearchParams();
     const productParam = searchParams.get("product") || "";
     const typeParam = searchParams.get("type") || "";
+    const actionParam = searchParams.get("action") === "view" ? "view" : "download";
     const roleParam = (searchParams.get("role") || "").toLowerCase().trim();
     const productSlug = productParam.toLowerCase().trim();
     const isCareers = typeParam.toLowerCase() === "careers" || productSlug === "careers";
     const role = CAREER_JOBS.find(job => job.slug === roleParam);
     const roleDisplayName = role?.title || "General Application";
-    const productDisplayName = PRODUCT_MAP[productSlug] || "";
+    const requestedBrochure = typeParam.toLowerCase() === "brochure" && !isCareers;
+    const isBrochure = requestedBrochure && Boolean(PRODUCT_NAMES[productSlug] && BROCHURE_FILES[productSlug]);
+    const productDisplayName = (requestedBrochure && !isBrochure ? "" : PRODUCT_NAMES[productSlug]) || "";
     const isValidProduct = Boolean(productDisplayName) && !isCareers;
 
     const [activeHubId, setActiveHubId] = useState<string>("pune");
     const [currentState, setCurrentState] = useState<"form" | "submitted">("form");
     const [submitting, setSubmitting] = useState(false);
+    const [brochureToken, setBrochureToken] = useState("");
+    const [brochureAccessError, setBrochureAccessError] = useState("");
+    const [openingBrochure, setOpeningBrochure] = useState<"view" | "download" | "">("");
 
     // Form fields
     const [name, setName] = useState("");
@@ -161,6 +149,9 @@ function ContactPageContent() {
             if (!experience.trim()) nextErrors.experience = "Total experience is required.";
             if (linkedin && !/^https?:\/\//i.test(linkedin)) nextErrors.linkedin = "Please enter a valid LinkedIn URL.";
             if (coverNote.length > 1000) nextErrors.coverNote = "Cover note must be 1000 characters or fewer.";
+        } else if (isBrochure) {
+            if (!company.trim()) nextErrors.company = "Company name is required.";
+            if (!/^\d{7,15}$/.test(phone.replace(/[\s()+-]/g, ""))) nextErrors.phone = "Phone number must be between 7 and 15 digits.";
         } else {
             if (!company.trim()) nextErrors.company = "Company name is required.";
             if (phone && !/^\d{7,15}$/.test(phone.replace(/[\s()+-]/g, ""))) nextErrors.phone = "Phone number must be between 7 and 15 digits.";
@@ -187,9 +178,10 @@ function ContactPageContent() {
         setSubmitting(true);
         try {
             const formData = submittedData;
-            formData.set("type", isCareers ? "careers" : "enquiry");
-            formData.set("product", isCareers ? "careers" : productSlug);
-            formData.set("interest", isCareers ? "Careers" : interest);
+            formData.set("type", isCareers ? "careers" : isBrochure ? "brochure" : "enquiry");
+            formData.set("product", isCareers ? "careers" : (requestedBrochure && !isBrochure ? "" : productSlug));
+            formData.set("interest", isCareers ? "Careers" : isBrochure ? "Product brochure" : interest);
+            formData.set("action", isBrochure ? actionParam : "");
             formData.set("roleSlug", isCareers ? (role?.slug || "") : "");
             formData.set("roleTitle", isCareers ? roleDisplayName : "");
             formData.set("experience", experience);
@@ -198,18 +190,60 @@ function ContactPageContent() {
             const response = await fetch("/api/contact", { method: "POST", body: formData });
             const result = await response.json().catch(() => null);
             if (!response.ok || !result?.ok) {
+                if (result?.errors && typeof result.errors === "object") {
+                    setErrors(previous => ({ ...previous, ...result.errors }));
+                }
                 setSubmitError(isCareers
-                    ? "We couldn't send your application. Please try again, or email hr@samsanlabs.com"
+                    ? "We weren’t able to submit your application just now. Please try again, or email hr@samsanlabs.com directly."
                     : "We couldn't send your message. Please try again or contact us by email.");
                 return;
             }
+            if (isBrochure && typeof result.token !== "string") {
+                setSubmitError("We couldn't send your message. Please try again or contact us by email.");
+                return;
+            }
+            if (isBrochure) setBrochureToken(result.token);
             setCurrentState("submitted");
         } catch {
             setSubmitError(isCareers
-                ? "We couldn't send your application. Please try again, or email hr@samsanlabs.com"
+                ? "We weren’t able to submit your application just now. Please try again, or email hr@samsanlabs.com directly."
                 : "We couldn't send your message. Please try again or contact us by email.");
         } finally {
             setSubmitting(false);
+        }
+    };
+
+    const openBrochure = async (download: boolean) => {
+        if (!brochureToken || !isBrochure || openingBrochure) return;
+        const action = download ? "download" : "view";
+        const newTab = download ? null : window.open("about:blank", "_blank");
+        if (newTab) newTab.opener = null;
+        setOpeningBrochure(action);
+        setBrochureAccessError("");
+        try {
+            const query = new URLSearchParams({ token: brochureToken });
+            if (download) query.set("download", "1");
+            const response = await fetch(`/api/brochure/${encodeURIComponent(productSlug)}?${query.toString()}`, { cache: "no-store" });
+            if (!response.ok) throw new Error("Brochure access has expired. Please submit the form again.");
+            const objectUrl = URL.createObjectURL(await response.blob());
+            if (download) {
+                const link = document.createElement("a");
+                link.href = objectUrl;
+                link.download = `${productSlug}-brochure.pdf`;
+                document.body.appendChild(link);
+                link.click();
+                link.remove();
+            } else if (newTab) {
+                newTab.location.href = objectUrl;
+            } else {
+                throw new Error("Allow pop-ups to view the brochure in a new tab.");
+            }
+            window.setTimeout(() => URL.revokeObjectURL(objectUrl), 60_000);
+        } catch (error) {
+            newTab?.close();
+            setBrochureAccessError(error instanceof Error ? error.message : "Unable to open the brochure.");
+        } finally {
+            setOpeningBrochure("");
         }
     };
 
@@ -248,7 +282,7 @@ function ContactPageContent() {
                                 >{hub.city} ({hub.country})</Chip>)}
                             </div>
 
-                            <motion.div key={activeHub.id} className="tl-contact-hub-detail" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.25 }}>
+                            <div key={activeHub.id} className="tl-contact-hub-detail tl-contact-hub-detail--enter">
                                 <Card className="tl-contact-info-card">
                                     <span className="tl-contact-hub-region">{activeHub.region}</span>
                                     <h3>{activeHub.name}</h3>
@@ -283,7 +317,7 @@ function ContactPageContent() {
                                         allowFullScreen
                                     />
                                 </div>
-                            </motion.div>
+                            </div>
                         </aside>
 
                         <Card className="tl-contact-form-card">
@@ -297,10 +331,25 @@ function ContactPageContent() {
                                         <svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12" /></svg>
                                     </span>
                                     {isCareers ? <>
-                                        <p>Thank you, <strong>{name}</strong>. We&apos;ve received your application for <strong>{roleDisplayName}</strong>. Our HR team will contact you if your profile matches.</p>
+                                        <p>✅ Your application has been successfully submitted to hr@samsanlabs.com. Our HR team will review your application and get back to you soon.</p>
                                         <div className="tl-contact-confirmation__actions">
                                             <Button href="/careers" variant="outline" className="tl-contact-career-back">Back to Career Page</Button>
                                             <Button href="/" variant="primary">Back to home</Button>
+                                        </div>
+                                    </> : isBrochure ? <>
+                                        <h3>Brochure request received</h3>
+                                        <p>Thank you, <strong>{name}</strong>. Your request for the <strong>{productDisplayName}</strong> brochure has been received.</p>
+                                        <Card className="tl-contact-brochure">
+                                            <h4>{productDisplayName} brochure</h4>
+                                            <p>Choose how you would like to access the brochure.</p>
+                                            <div className="tl-contact-brochure__actions">
+                                                <Button type="button" variant="outline" onClick={() => void openBrochure(false)} disabled={Boolean(openingBrochure)}>{openingBrochure === "view" ? "Opening..." : "View brochure"}</Button>
+                                                <Button type="button" variant="primary" onClick={() => void openBrochure(true)} disabled={Boolean(openingBrochure)}>{openingBrochure === "download" ? "Preparing..." : "Download brochure"}</Button>
+                                            </div>
+                                            {brochureAccessError && <small className="tl-contact-error" role="alert">{brochureAccessError}</small>}
+                                        </Card>
+                                        <div className="tl-contact-confirmation__actions">
+                                            <Button href="/" variant="outline">Return to Home Page</Button>
                                         </div>
                                     </> : <>
                                         <h3>Thank You for Reaching Out!</h3>
@@ -312,12 +361,15 @@ function ContactPageContent() {
                                 {isCareers ? <div className="tl-contact-context" role="status">
                                     <span aria-hidden="true">🎯</span>
                                     <p>You&apos;re applying for: <strong>{roleDisplayName}</strong></p>
+                                </div> : isBrochure ? <div className="tl-contact-context" role="status">
+                                    <span aria-hidden="true">📄</span>
+                                    <p>To access the <strong>{productDisplayName}</strong> brochure, please share your details.</p>
                                 </div> : isValidProduct ? <div className="tl-contact-context" role="status">
                                     <span aria-hidden="true">📄</span>
                                     <p>Unlocking brochure for: <strong>{productDisplayName}</strong></p>
                                 </div> : null}
 
-                                <label className="tl-contact-field tl-contact-interest">
+                                {!isBrochure && <label className="tl-contact-field tl-contact-interest">
                                     <span className="tl-contact-field-label">Select Interest Area / Discipline *</span>
                                     <select
                                         name="interest"
@@ -333,14 +385,15 @@ function ContactPageContent() {
                                         {INTEREST_OPTIONS.map(option => <option key={option.id} value={option.id}>{option.icon} {isCareers && option.id === "Careers" ? "Careers" : option.label}</option>)}
                                     </select>
                                     {errors.interest && <span className="tl-contact-error">{errors.interest}</span>}
-                                </label>
+                                </label>}
 
                                 <form className="tl-contact-form" onSubmit={handleSubmit} encType="multipart/form-data">
                                     <input type="hidden" name="product" value={productSlug} />
-                                    <input type="hidden" name="type" value={isCareers ? "careers" : "enquiry"} />
+                                    <input type="hidden" name="type" value={isCareers ? "careers" : isBrochure ? "brochure" : "enquiry"} />
                                     <input type="hidden" name="roleSlug" value={isCareers ? (role?.slug || "") : ""} />
                                     <input type="hidden" name="roleTitle" value={isCareers ? roleDisplayName : ""} />
                                     <input type="hidden" name="interest" value={isCareers ? "Careers" : interest} />
+                                    <input type="hidden" name="action" value={isBrochure ? actionParam : ""} />
                                     <input type="text" name="website" tabIndex={-1} autoComplete="off" aria-hidden="true" className="contact-honeypot" />
                                     {submitError && <div className="tl-contact-submit-error" role="alert">{submitError}</div>}
                                     <div className="tl-contact-fields">
@@ -391,13 +444,13 @@ function ContactPageContent() {
                                                 {errors.company && <small className="tl-contact-error">{errors.company}</small>}
                                             </label>
                                             <label className="tl-contact-field">
-                                                <span>Phone Number (Optional)</span>
-                                                <input type="tel" name="phone" placeholder="Phone Number (Optional)" value={phone} onChange={event => { setPhone(event.target.value); if (errors.phone) setErrors(previous => ({ ...previous, phone: "" })); }} disabled={submitting} aria-invalid={Boolean(errors.phone)} />
+                                                <span>{isBrochure ? "Phone *" : "Phone Number (Optional)"}</span>
+                                                <input type="tel" name="phone" placeholder={isBrochure ? "Phone *" : "Phone Number (Optional)"} value={phone} onChange={event => { setPhone(event.target.value); if (errors.phone) setErrors(previous => ({ ...previous, phone: "" })); }} disabled={submitting} aria-invalid={Boolean(errors.phone)} required={isBrochure} />
                                                 {errors.phone && <small className="tl-contact-error">{errors.phone}</small>}
                                             </label>
                                             <label className="tl-contact-field">
-                                                <span>Describe your engineering project or inquiry (minimum 10 characters) *</span>
-                                                <textarea name="message" placeholder="Describe your engineering project or inquiry (minimum 10 characters) *" rows={4} value={message} onChange={event => { setMessage(event.target.value); if (errors.message) setErrors(previous => ({ ...previous, message: "" })); }} disabled={submitting} aria-invalid={Boolean(errors.message)} required />
+                                                <span>{isBrochure ? "Message (optional)" : "Describe your engineering project or inquiry (minimum 10 characters) *"}</span>
+                                                <textarea name="message" placeholder={isBrochure ? "Message (optional)" : "Describe your engineering project or inquiry (minimum 10 characters) *"} rows={4} value={message} onChange={event => { setMessage(event.target.value); if (errors.message) setErrors(previous => ({ ...previous, message: "" })); }} disabled={submitting} aria-invalid={Boolean(errors.message)} required={!isBrochure} />
                                                 {errors.message && <small className="tl-contact-error">{errors.message}</small>}
                                             </label>
                                         </>}

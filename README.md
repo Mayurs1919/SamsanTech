@@ -149,7 +149,14 @@ The contact and Careers forms send multipart submissions to `POST /api/contact`.
 | `SMTP_USER` | SMTP authentication username from the provider. |
 | `SMTP_PASS` | SMTP password or provider-issued app password/API credential. |
 | `MAIL_FROM` | A sender address verified with the SMTP provider, optionally in `SAMSAN Website <address@your-domain>` format. |
-| `MAIL_TO_CAREERS` | `india@samsanlabs.com,hr@samsanlabs.com` (both Careers recipients). |
-| `MAIL_TO_ENQUIRIES` | `info@samsanlabs.com,india@samsanlabs.com` (existing product/general enquiry recipients). |
+| `MAIL_TO_CAREERS` | `hr@samsanlabs.com` (single Careers recipient). |
+| `MAIL_TO_ENQUIRIES` | `india@samsanlabs.com` (single contact and brochure recipient). |
+| `BROCHURE_TOKEN_SECRET` | Generate a private 32-byte signing secret with `openssl rand -hex 32`. |
 
-Copy `.env.example` to `.env.local` and fill the values from the organization's SMTP provider/account. The SMTP hostname, account, credential, verified sender, and enquiry recipient are account-specific and must be obtained from the authorized mail administrator; they are intentionally not guessed or committed. `.env.local` is ignored by Git. The installed `nodemailer` dependency is used by the Node.js route handler.
+Copy `.env.example` to `.env.local`. Keep the two recipient values exactly as shown above. Get `SMTP_HOST`, `SMTP_USER`, `SMTP_PASS`, and the verified `MAIL_FROM` sender from the organization's mail administrator. Use the provider's documented port; for typical STARTTLS use `SMTP_PORT=587` and `SMTP_SECURE=false`, or `SMTP_PORT=465` and `SMTP_SECURE=true` for implicit TLS. Generate a fresh `BROCHURE_TOKEN_SECRET` with `openssl rand -hex 32`; do not reuse an SMTP password or commit the generated value.
+
+For Vercel, add all nine variables in **Project Settings → Environment Variables** for each environment that should send mail (Production, Preview, and Development). Use the exact recipients above, enter the SMTP credentials and verified sender from the mail provider, and generate the brochure secret with the command above. Redeploy after saving the variables. `.env.local` is ignored by Git. The brochure PDFs live in the private `brochure-files/` directory and are bundled for the protected `/api/brochure/[slug]` route; do not move them back under `public/`.
+
+### Careers apply mode
+
+`NEXT_PUBLIC_APPLY_MODE` controls the Careers page's Apply Now action. It is a public mode flag, not a secret. Set it to `email` to open the email application modal; `email` is also the default when the variable is omitted. Set it to `form` to use the existing Careers form flow, which requires the SMTP variables above. Add or update it in `.env.local` for local development and in Vercel Project Settings → Environment Variables for the relevant environments, then restart the dev server or redeploy so the public value is included.

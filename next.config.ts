@@ -1,6 +1,12 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  turbopack: {
+    root: process.cwd(),
+  },
+  outputFileTracingIncludes: {
+    "/api/brochure/*": ["./brochure-files/*.pdf"],
+  },
   async rewrites() {
     return [
       {

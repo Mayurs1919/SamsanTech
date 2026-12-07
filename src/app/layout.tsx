@@ -33,7 +33,7 @@ export default function RootLayout({
     children,
 }: Readonly<{ children: React.ReactNode }>) {
     return (
-        <html lang="en">
+        <html lang="en" data-scroll-behavior="smooth">
             <body>
                 <Header />
                 <main id="main-content" tabIndex={-1} style={{ outline: "none", overflowX: "hidden" }}>

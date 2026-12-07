@@ -7,6 +7,8 @@ import { CtaBand } from "@/components/theme-light/CtaBand";
 import { Eyebrow } from "@/components/theme-light/Eyebrow";
 import { Hero } from "@/components/theme-light/Hero";
 import { Section } from "@/components/theme-light/Section";
+import ApplyEmailModal from "./ApplyEmailModal";
+import { APPLY_MODE, CAREERS_EMAIL } from "@/lib/careersConfig";
 
 import { CAREER_JOBS as rawJobs, type Job } from "@/data/careers";
 
@@ -93,7 +95,17 @@ function CareersStatsStrip({ shouldReduce }: { shouldReduce: boolean | null }) {
     );
 }
 
-function CareerJobCard({ job, index, shouldReduce }: { job: Job; index: number; shouldReduce: boolean | null }) {
+function CareerJobCard({
+    job,
+    index,
+    shouldReduce,
+    onApply,
+}: {
+    job: Job;
+    index: number;
+    shouldReduce: boolean | null;
+    onApply: (title: string) => void;
+}) {
     const [skillsExpanded, setSkillsExpanded] = useState(false);
     const visibleSkills = skillsExpanded ? job.skills : job.skills.slice(0, 6);
     const remainingSkills = job.skills.length - 6;
@@ -137,16 +149,31 @@ function CareerJobCard({ job, index, shouldReduce }: { job: Job; index: number; 
             <div className="job-card-divider" />
             <div className="job-card-actions">
                 <Button type="button" variant="outline" className="job-details-btn">View details</Button>
-                <Button className="job-apply-btn" href={`/contact?type=careers&role=${job.slug}`}>
-                    Apply Now <span aria-hidden="true">→</span>
-                </Button>
+                {APPLY_MODE === "email" ? (
+                    <Button type="button" className="job-apply-btn" onClick={() => onApply(job.title)}>
+                        Apply Now <span aria-hidden="true">→</span>
+                    </Button>
+                ) : (
+                    <Button className="job-apply-btn" href={`/contact?type=careers&role=${job.slug}`}>
+                        Apply Now <span aria-hidden="true">→</span>
+                    </Button>
+                )}
             </div>
         </motion.article>
     );
 }
 
-export default function CareersClient({ fontClassName = "" }: { fontClassName?: string }) {
+export default function CareersClient({
+    fontClassName = "",
+    initialApplyTitle = null,
+}: {
+    fontClassName?: string;
+    initialApplyTitle?: string | null;
+}) {
     const shouldReduce = useReducedMotion();
+    const [applicationRole, setApplicationRole] = useState<string | null>(
+        APPLY_MODE === "email" ? initialApplyTitle : null,
+    );
 
     const countries = ["All Countries", "India"];
     const cities = ["All Cities", "Pune", "Bangalore"];
@@ -271,7 +298,7 @@ export default function CareersClient({ fontClassName = "" }: { fontClassName?: 
                         <span>Sorted by experience · {new Date().getFullYear()}</span>
                     </div>
                     <div className="jobs-grid">
-                        {filteredJobs.length > 0 ? filteredJobs.map((job, index) => <CareerJobCard key={job.id} job={job} index={index} shouldReduce={shouldReduce} />) : (
+                        {filteredJobs.length > 0 ? filteredJobs.map((job, index) => <CareerJobCard key={job.id} job={job} index={index} shouldReduce={shouldReduce} onApply={setApplicationRole} />) : (
                             <div className="no-jobs-state">
                                 <p>No positions match your current filters.</p>
                                 <a href="mailto:india@samsanlabs.com">india@samsanlabs.com</a>
@@ -279,6 +306,9 @@ export default function CareersClient({ fontClassName = "" }: { fontClassName?: 
                             </div>
                         )}
                     </div>
+                    <p className="careers-email-application-note">
+                        You can also write to us at <a href={`mailto:${CAREERS_EMAIL}`}>{CAREERS_EMAIL}</a>.
+                    </p>
                 </div>
             </Section>
 
@@ -291,6 +321,9 @@ export default function CareersClient({ fontClassName = "" }: { fontClassName?: 
                 secondaryLabel="View Engineering Offerings"
                 secondaryHref="/contact"
             />
+            {applicationRole && APPLY_MODE === "email" && (
+                <ApplyEmailModal roleTitle={applicationRole} onClose={() => setApplicationRole(null)} />
+            )}
         </div>
     );
 }

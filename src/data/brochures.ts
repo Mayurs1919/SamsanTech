@@ -1,0 +1,30 @@
+export const PRODUCT_NAMES: Record<string, string> = {
+  maestro: "Maestro™",
+  twinlnk: "TwinLnk™",
+  samchat: "SamChat",
+  "automate-ai": "AutoMATE.ai",
+  "sam-sanvaad": "Sam-Sanvaad",
+  "driver-health": "Driver Health & Wellness Monitoring",
+  sdv: "Software Defined Vehicle (SDV)",
+  "stafd-in": "STAFD.IN",
+  vemeego: "Vemeego",
+  pikniknow: "PiknikNow",
+  refacto: "RefactoFlow",
+  "digital-cockpit-solution": "Digital Cockpit Solution",
+  "dms-edge": "DMS Edge",
+  cabiniq: "CabinIQ™",
+  vseva: "vSeva",
+};
+
+export const BROCHURE_FILES: Record<string, string> = {
+  "automate-ai": "automate-ai.pdf",
+  "digital-cockpit-solution": "digital-cockpit-solution.pdf",
+  "dms-edge": "dms-edge.pdf",
+  pikniknow: "PIKNIKNOW_BROUCHER.pdf",
+  samchat: "samchat.pdf",
+  "sam-sanvaad": "sam-sanvaad.pdf",
+  sdv: "sdv.pdf",
+  "stafd-in": "stafd-in.pdf",
+  "driver-health": "driver-health.pdf",
+  vseva: "vseva.pdf",
+};
