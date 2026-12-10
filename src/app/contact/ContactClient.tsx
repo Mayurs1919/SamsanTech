@@ -331,7 +331,7 @@ function ContactPageContent() {
                                         <svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12" /></svg>
                                     </span>
                                     {isCareers ? <>
-                                        <p>✅ Your application has been successfully submitted to hr@samsanlabs.com. Our HR team will review your application and get back to you soon.</p>
+                                        <p className="tl-contact-career-success">✅ Your application has been submitted successfully. Our HR team will contact you soon.</p>
                                         <div className="tl-contact-confirmation__actions">
                                             <Button href="/careers" variant="outline" className="tl-contact-career-back">Back to Career Page</Button>
                                             <Button href="/" variant="primary">Back to home</Button>

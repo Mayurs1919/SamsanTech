@@ -14,22 +14,11 @@ import { CAREER_JOBS as rawJobs, type Job } from "@/data/careers";
 
 
 
-// Experience level sort order
-const EXP_ORDER: Record<string, number> = {
-    "0-2 Years": 0,
-    "2-5 Years": 1,
-    "5-8 Years": 2,
-    "8+ Years":  3
-};
-
-// Default sort: by experience level ascending, then A-Z within each tier
-const initialJobs: Job[] = [...rawJobs].sort((a, b) => {
-    const expDiff = EXP_ORDER[a.experience] - EXP_ORDER[b.experience];
-    return expDiff !== 0 ? expDiff : a.title.localeCompare(b.title);
-});
+// Keep the openings in alphabetical order regardless of experience level.
+const initialJobs: Job[] = [...rawJobs].sort((a, b) => a.title.localeCompare(b.title));
 
 const careerStats = [
-    { value: "15+", label: "Open Positions", sublabel: "Across all domains", target: 15, suffix: "+" },
+    { value: "10", label: "Open Positions", sublabel: "Across all domains", target: 10, suffix: "" },
     { value: "5", label: "Engineering Domains", sublabel: "SDV, ADAS, Cloud & more", target: 5, suffix: "" },
     { value: "4+", label: "Global Offices", sublabel: "India, Korea, Germany, USA", target: 4, suffix: "+" },
     { value: "48h", label: "Fast Response", sublabel: "Avg. interview scheduling", target: 48, suffix: "h" },
@@ -148,7 +137,20 @@ function CareerJobCard({
             </div>
             <div className="job-card-divider" />
             <div className="job-card-actions">
-                <Button type="button" variant="outline" className="job-details-btn">View details</Button>
+                {job.slug === "rtos-engineer" ? (
+                    <Button
+                        href="/jobs/rtos-engineer-job-description.pdf"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        variant="outline"
+                        className="job-details-btn"
+                        ariaLabel="View RTOS Engineer job description PDF"
+                    >
+                        View details
+                    </Button>
+                ) : (
+                    <Button type="button" variant="outline" className="job-details-btn">View details</Button>
+                )}
                 {APPLY_MODE === "email" ? (
                     <Button type="button" className="job-apply-btn" onClick={() => onApply(job.title)}>
                         Apply Now <span aria-hidden="true">→</span>
@@ -177,7 +179,7 @@ export default function CareersClient({
 
     const countries = ["All Countries", "India"];
     const cities = ["All Cities", "Pune", "Bangalore"];
-    const experiences = ["All Experience", "0-2 Years", "2-5 Years", "5-8 Years", "8+ Years"];
+    const experiences = ["All Experience", "0-2 Years", "2-5 Years", "4-8 Years", "5-8 Years", "8+ Years"];
     const categories = ["All Categories", "Embedded Engineering", "HMI Development", "Connectivity", "Validation & Testing", "Systems Engineering"];
     const types = ["All Types", "Full-time"];
 
