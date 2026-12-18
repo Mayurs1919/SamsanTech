@@ -145,6 +145,14 @@ export default function AboutClient() {
 
     const leadershipMembers = [
         {
+            name: "SANJAY HEJIB",
+            role: "Chief Operating Officer",
+            dept: "Executive Leadership",
+            imagePath: "/images/team/Sanjay.jpeg",
+            glowColor: "#4DD8E8",
+            linkedinUrl: "https://www.linkedin.com/in/sanjay-hejib-141a4a15/"
+        },
+        {
             name: "V. SHANKARAN",
             role: "Engineering Director — Embedded",
             dept: "Embedded Engineering",
@@ -161,12 +169,12 @@ export default function AboutClient() {
             linkedinUrl: "https://www.linkedin.com/in/shridharpophali/"
         },
         {
-            name: "SANJAY HEJIB",
-            role: "Chief Operating Officer",
-            dept: "Executive Leadership",
-            imagePath: "/images/team/Sanjay.jpeg",
+            name: "PRATIK WAGHMODE",
+            role: "System Engineer & Technical Sales",
+            dept: "Business Development",
+            imagePath: "/images/team/pratik_waghmode.png",
             glowColor: "#4DD8E8",
-            linkedinUrl: "https://www.linkedin.com/in/sanjay-hejib-141a4a15/"
+            linkedinUrl: "https://www.linkedin.com/in/pratik-waghmode-742b3440/"
         },
         {
             name: "DR. PRADEEP BILURKAR",
@@ -175,14 +183,6 @@ export default function AboutClient() {
             imagePath: "/images/team/dr_pradeep_bilurkar.png",
             glowColor: "#4DD8E8",
             linkedinUrl: "https://www.linkedin.com/in/dr-pradeep-bilurkar-5a72922b/"
-        },
-        {
-            name: "PRATIK WAGHMODE",
-            role: "System Engineer & Technical Sales",
-            dept: "Business Development",
-            imagePath: "/images/team/pratik_waghmode.png",
-            glowColor: "#4DD8E8",
-            linkedinUrl: "https://www.linkedin.com/in/pratik-waghmode-742b3440/"
         },
         {
             name: "GAURAV JOSHI",
@@ -980,7 +980,7 @@ export default function AboutClient() {
                                     dept: "Senior Advisor",
                                     imagePath: "/images/team/ashok_saraf.png",
                                     accentColor: "#8B5CF6",
-                                    linkedinUrl: ""
+                                    linkedinUrl: "https://www.linkedin.com/in/sarafashok/"
                                 },
                                 {
                                     name: "ANIL PATWARDHAN",
