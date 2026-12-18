@@ -90,6 +90,34 @@ const INTEREST_OPTIONS = [
     { id: "Partnership", label: "Tech Partnership", icon: "🤝" },
     { id: "Careers", label: "Careers & Jobs", icon: "🎯" }
 ];
+const ENQUIRY_EMAIL = "india@samsanlabs.com";
+
+function buildEnquiryMailto(name: string, email: string, company: string, phone: string, interest: string, message: string) {
+    const oneLine = (value: string, limit: number) => value.replace(/[\r\n]+/g, " ").trim().slice(0, limit);
+    const subject = `[Project Enquiry] ${oneLine(interest, 32)} - ${oneLine(name, 80)} (${oneLine(company, 80)})`;
+    const base = [
+        `Interest area: ${oneLine(interest, 32)}`,
+        `Name: ${oneLine(name, 80)}`,
+        `Email: ${oneLine(email, 254)}`,
+        `Company: ${oneLine(company, 80)}`,
+        `Phone: ${oneLine(phone, 20) || "Not provided"}`,
+    ].join("\r\n");
+    const label = "\r\nMessage: ";
+    const continuation = "\r\n[continued in follow-up]";
+    const budget = Math.max(0, 680 - base.length - label.length);
+    const messagePart = message.slice(0, budget);
+    const bodyMessage = message.length > messagePart.length
+        ? `${messagePart.slice(0, Math.max(0, budget - continuation.length))}${continuation}`
+        : messagePart;
+    const body = `${base}${label}${bodyMessage}`;
+    const encodedSubject = encodeURIComponent(subject);
+    const encodedBody = encodeURIComponent(body);
+    return {
+        mailto: `mailto:${ENQUIRY_EMAIL}?subject=${encodedSubject}&body=${encodedBody}`,
+        gmail: `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(ENQUIRY_EMAIL)}&su=${encodedSubject}&body=${encodedBody}`,
+        outlook: `https://outlook.office.com/mail/deeplink/compose?to=${encodeURIComponent(ENQUIRY_EMAIL)}&subject=${encodedSubject}&body=${encodedBody}`,
+    };
+}
 
 const getInterestFromProduct = (slug: string): string => {
     if (slug === "careers") return "Careers";
@@ -134,12 +162,11 @@ function ContactPageContent() {
     const [linkedin, setLinkedin] = useState("");
     const [coverNote, setCoverNote] = useState("");
     const [submitError, setSubmitError] = useState("");
+    const [showEmailOptionsToast, setShowEmailOptionsToast] = useState(false);
 
     const [errors, setErrors] = useState<Record<string, string>>({});
     const activeHub = HUBS.find(h => h.id === activeHubId) || HUBS[0];
-
-
-
+    const enquiryEmailLinks = buildEnquiryMailto(name, email, company, phone, interest, message);
     const validate = () => {
         const nextErrors: Record<string, string> = {};
         if (name.trim().length < 2) nextErrors.name = "Full name must be at least 2 characters.";
@@ -165,7 +192,12 @@ function ContactPageContent() {
     const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
         event.preventDefault();
         setSubmitError("");
+        setShowEmailOptionsToast(false);
         if (submitting || !validate()) return;
+        if (!isCareers && !isBrochure) {
+            setShowEmailOptionsToast(true);
+            return;
+        }
         const submittedData = new FormData(event.currentTarget);
         const resumeFile = submittedData.get("resume");
         if (isCareers && resumeFile instanceof File && resumeFile.size > 0) {
@@ -193,9 +225,13 @@ function ContactPageContent() {
                 if (result?.errors && typeof result.errors === "object") {
                     setErrors(previous => ({ ...previous, ...result.errors }));
                 }
-                setSubmitError(isCareers
-                    ? "We weren’t able to submit your application just now. Please try again, or email hr@samsanlabs.com directly."
-                    : "We couldn't send your message. Please try again or contact us by email.");
+                if (!isCareers && !isBrochure) {
+                    setShowEmailOptionsToast(true);
+                } else {
+                    setSubmitError(isCareers
+                        ? "We weren’t able to submit your application just now. Please try again, or email hr@samsanlabs.com directly."
+                        : "We couldn't send your message. Please try again or contact us by email.");
+                }
                 return;
             }
             if (isBrochure && typeof result.token !== "string") {
@@ -205,9 +241,13 @@ function ContactPageContent() {
             if (isBrochure) setBrochureToken(result.token);
             setCurrentState("submitted");
         } catch {
-            setSubmitError(isCareers
-                ? "We weren’t able to submit your application just now. Please try again, or email hr@samsanlabs.com directly."
-                : "We couldn't send your message. Please try again or contact us by email.");
+            if (!isCareers && !isBrochure) {
+                setShowEmailOptionsToast(true);
+            } else {
+                setSubmitError(isCareers
+                    ? "We weren’t able to submit your application just now. Please try again, or email hr@samsanlabs.com directly."
+                    : "We couldn't send your message. Please try again or contact us by email.");
+            }
         } finally {
             setSubmitting(false);
         }
@@ -464,6 +504,18 @@ function ContactPageContent() {
                     </div>
                 </div>
             </Section>
+
+            {showEmailOptionsToast && !isCareers && !isBrochure && <div className="tl-contact-email-toast" role="status" aria-live="polite">
+                <div className="tl-contact-email-toast__content">
+                    <p>Choose an email app to review and send your enquiry.</p>
+                    <div className="tl-contact-email-toast__provider-actions">
+                        <Button href={enquiryEmailLinks.gmail} variant="primary" target="_blank" rel="noopener noreferrer">Open in Gmail</Button>
+                        <Button href={enquiryEmailLinks.outlook} variant="outline" target="_blank" rel="noopener noreferrer">Open in Outlook</Button>
+                        <Button href={enquiryEmailLinks.mailto} variant="outline">Other email app</Button>
+                    </div>
+                </div>
+                <button type="button" aria-label="Dismiss notification" onClick={() => setShowEmailOptionsToast(false)}>×</button>
+            </div>}
 
             <Section variant="alt" className="tl-contact-about">
                 <div className="tl-container tl-contact-about__grid">

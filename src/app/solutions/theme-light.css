@@ -1283,6 +1283,69 @@ body:has(.theme-light-corp) { background: #FFFFFF; }
   font-size: 14px;
   line-height: 1.5;
 }
+.contact-theme .tl-contact-email-toast {
+  position: fixed;
+  z-index: 1100;
+  top: 20px;
+  left: 50%;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 44px;
+  align-items: center;
+  gap: 12px;
+  width: min(480px, calc(100vw - 32px));
+  box-sizing: border-box;
+  padding: 10px 12px 10px 16px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  color: var(--body);
+  background: #FFFFFF;
+  box-shadow: 0 8px 24px rgba(11,19,32,.16);
+  transform: translateX(-50%);
+}
+.contact-theme .tl-contact-email-toast__content {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+.contact-theme .tl-contact-email-toast__content > p {
+  margin: 0;
+  color: var(--body);
+  font-size: 15px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.contact-theme .tl-contact-email-toast__provider-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  width: 100%;
+  margin-top: 2px;
+}
+.contact-theme .tl-contact-email-toast__provider-actions > * {
+  min-width: 0;
+  min-height: 44px;
+  padding-inline: 10px;
+  text-align: center;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.contact-theme .tl-contact-email-toast__provider-actions > :last-child { grid-column: 1 / -1; }
+.contact-theme .tl-contact-email-toast > button {
+  flex: 0 0 44px;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 8px;
+  color: var(--muted);
+  background: transparent;
+  font: inherit;
+  font-size: 24px;
+  line-height: 1;
+  cursor: pointer;
+}
+.contact-theme .tl-contact-email-toast :is(a, button):focus-visible { outline: 2px solid var(--teal); outline-offset: 2px; }
 .contact-theme .contact-submit-spinner {
   width: 16px;
   height: 16px;
@@ -1299,6 +1362,17 @@ body:has(.theme-light-corp) { background: #FFFFFF; }
 @keyframes contact-spinner-rotate { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) {
   .contact-theme .contact-submit-spinner { animation-duration: 2s; }
+}
+@media (max-width: 600px) {
+  .contact-theme .tl-contact-email-toast {
+    top: 12px;
+    width: calc(100vw - 24px);
+    grid-template-columns: minmax(0, 1fr) 44px;
+    gap: 8px;
+    padding: 8px 8px 8px 12px;
+  }
+  .contact-theme .tl-contact-email-toast__provider-actions { grid-template-columns: minmax(0, 1fr); }
+  .contact-theme .tl-contact-email-toast__provider-actions > :last-child { grid-column: auto; }
 }
 
 /* Careers-only email application dialog. */

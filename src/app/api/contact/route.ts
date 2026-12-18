@@ -6,6 +6,20 @@ import { BROCHURE_FILES, PRODUCT_NAMES } from "@/data/brochures";
 
 export const runtime = "nodejs";
 
+const CONTACT_REQUIRED_ENV = [
+  "SMTP_HOST",
+  "SMTP_PORT",
+  "SMTP_SECURE",
+  "SMTP_USER",
+  "SMTP_PASS",
+  "MAIL_FROM",
+  "MAIL_TO_ENQUIRIES",
+] as const;
+const missingContactEnv = CONTACT_REQUIRED_ENV.filter(name => !process.env[name]?.trim());
+if (missingContactEnv.length) {
+  console.error(`CONTACT_CONFIG_MISSING: ${missingContactEnv.join(", ")}`);
+}
+
 // Only PDFs with an existing, product-specific source are eligible for secure access.
 
 const requestWindows = new Map<string, { count: number; resetAt: number }>();
@@ -81,18 +95,25 @@ function fileSignatureIsValid(extension: string, bytes: Buffer) {
 
 export async function POST(request: Request) {
   const contentLength = Number(request.headers.get("content-length") || 0);
-  if (contentLength > MAX_REQUEST_BYTES) return jsonError("Submission is too large.", 413);
+  if (contentLength > MAX_REQUEST_BYTES) {
+    console.error("CONTACT_VALIDATION_ERROR");
+    return jsonError("CONTACT_VALIDATION_ERROR", 413);
+  }
 
   let form: FormData;
   try {
     form = await request.formData();
   } catch {
-    return jsonError("Invalid form submission.", 400);
+    console.error("CONTACT_VALIDATION_ERROR");
+    return jsonError("CONTACT_VALIDATION_ERROR", 400);
   }
 
   // Honeypot posts are deliberately accepted without email or brochure access.
   if (field(form, "website")) return NextResponse.json({ ok: true });
-  if (isRateLimited(request)) return jsonError("Too many requests. Please try again later.", 429);
+  if (isRateLimited(request)) {
+    console.error("CONTACT_RATE_LIMIT");
+    return jsonError("CONTACT_RATE_LIMIT", 429);
+  }
 
   const name = field(form, "name");
   const email = field(form, "email");
@@ -143,7 +164,10 @@ export async function POST(request: Request) {
     if (message.length < 10) errors.message = "Message must contain at least 10 characters.";
   }
 
-  if (Object.keys(errors).length) return jsonError("Please correct the highlighted fields.", 400, errors);
+  if (Object.keys(errors).length) {
+    console.error("CONTACT_VALIDATION_ERROR");
+    return jsonError("CONTACT_VALIDATION_ERROR", 400, errors);
+  }
 
   // The workflow itself establishes the Careers interest; it is not a required client field.
   const matchingRole = applicationMode ? CAREER_JOBS.find(job => job.slug === requestedRoleSlug) : undefined;
@@ -190,9 +214,16 @@ export async function POST(request: Request) {
   const to = applicationMode ? process.env.MAIL_TO_CAREERS : process.env.MAIL_TO_ENQUIRIES;
   const secureSetting = process.env.SMTP_SECURE;
   const tokenSecret = brochureMode ? process.env.BROCHURE_TOKEN_SECRET : undefined;
-  if (!host || !Number.isInteger(port) || port < 1 || port > 65535 || !user || !pass || !from || !to || to.includes(",") || !validEmail(to) || !["true", "false"].includes(secureSetting || "") || (brochureMode && (!tokenSecret || tokenSecret.length < 32))) {
-    console.error(brochureMode && (!tokenSecret || tokenSecret.length < 32) ? "BROCHURE_TOKEN_CONFIG_MISSING" : "CONTACT_MAIL_CONFIG_MISSING");
-    return jsonError("Email delivery is not configured.", 503);
+  const enquiryRecipientIsInvalid = !applicationMode && !brochureMode && to?.toLowerCase() !== "india@samsanlabs.com";
+  if (!host || !Number.isInteger(port) || port < 1 || port > 65535 || !user || !pass || !from || !to || to.includes(",") || !validEmail(to) || !["true", "false"].includes(secureSetting || "") || enquiryRecipientIsInvalid || (brochureMode && (!tokenSecret || tokenSecret.length < 32))) {
+    if (brochureMode && (!tokenSecret || tokenSecret.length < 32)) {
+      console.error("BROCHURE_TOKEN_CONFIG_MISSING");
+      return jsonError("BROCHURE_TOKEN_CONFIG_MISSING", 503);
+    }
+    const missing: string[] = CONTACT_REQUIRED_ENV.filter(key => !process.env[key]?.trim());
+    if (enquiryRecipientIsInvalid) missing.push("MAIL_TO_ENQUIRIES (must be india@samsanlabs.com)");
+    console.error(`CONTACT_CONFIG_MISSING: ${missing.length ? missing.join(", ") : "invalid SMTP configuration"}`);
+    return jsonError("CONTACT_CONFIG_MISSING", 503);
   }
 
   const safeHeader = (value: string) => value.replace(/[\r\n]+/g, " ").trim();
@@ -200,13 +231,13 @@ export async function POST(request: Request) {
     ? `[Careers] Application: ${safeHeader(roleTitle)} - ${safeHeader(name)}`
     : brochureMode
       ? `[Brochure] ${safeHeader(productName)} - ${safeHeader(name)} (${safeHeader(company)})`
-      : `[Contact] ${safeHeader(interest)} - ${safeHeader(name)}`;
-  const textBody = rows.map(([label, value]) => `${escapeHtml(label)}: ${escapeHtml(value)}`).join("\n");
+      : `[Project Enquiry] ${safeHeader(interest)} - ${safeHeader(name)} (${safeHeader(company)})`;
+  const textBody = rows.map(([label, value]) => `${label}: ${value}`).join("\n");
   const htmlRows = rows.map(([label, value]) => `<tr><th style="text-align:left;padding:8px;border:1px solid #dbe3ec">${escapeHtml(label)}</th><td style="padding:8px;border:1px solid #dbe3ec;white-space:pre-wrap">${escapeHtml(value)}</td></tr>`).join("");
 
   try {
     const transporter = nodemailer.createTransport({ host, port, secure: secureSetting === "true", auth: { user, pass } });
-    await transporter.sendMail({
+    const delivery = await transporter.sendMail({
       from,
       to,
       replyTo: email,
@@ -215,14 +246,22 @@ export async function POST(request: Request) {
       html: `<table style="border-collapse:collapse;width:100%;font-family:Arial,sans-serif">${htmlRows}</table>`,
       attachments,
     });
+    if (!applicationMode && !brochureMode && !delivery.accepted.some(address => String(address).toLowerCase() === to.toLowerCase())) {
+      console.error("SMTP_SEND_FAILED");
+      return jsonError("SMTP_SEND_FAILED", 502);
+    }
     const token = brochureMode ? brochureToken(productSlug) : null;
     if (brochureMode && !token) {
       console.error("BROCHURE_TOKEN_CONFIG_MISSING");
       return jsonError("Brochure access could not be prepared. Please contact us.", 503);
     }
     return NextResponse.json({ ok: true, ...(token ? { token } : {}) });
-  } catch {
-    console.error("CONTACT_MAIL_SEND_FAILED");
-    return jsonError("Unable to send the message right now.", 502);
+  } catch (error) {
+    const mailError = error as { code?: string; responseCode?: number; command?: string };
+    const authFailure = mailError.code === "EAUTH" || mailError.responseCode === 535 || /AUTH/i.test(mailError.command || "");
+    const connectionFailure = ["ECONNECTION", "ETIMEDOUT", "ESOCKET", "ECONNREFUSED", "EDNS", "ETLS", "ECONNRESET"].includes(mailError.code || "");
+    const errorCode = authFailure ? "SMTP_AUTH_FAILED" : connectionFailure ? "SMTP_CONNECTION_FAILED" : "SMTP_SEND_FAILED";
+    console.error(errorCode);
+    return jsonError(errorCode, 502);
   }
 }
